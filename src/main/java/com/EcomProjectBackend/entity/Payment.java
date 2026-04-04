@@ -1,6 +1,7 @@
 package com.EcomProjectBackend.entity;
 
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import java.time.LocalDate;
 
@@ -10,8 +11,9 @@ public class Payment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne
+    @OneToOne
     @JoinColumn(name = "order_id")
+    @JsonIgnoreProperties({"order"})
     private Order order;
 
     private LocalDate paymentDate;

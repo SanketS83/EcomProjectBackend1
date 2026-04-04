@@ -23,7 +23,7 @@ public class PaymentService {
         payment.setOrder(order);
         Payment saved = paymentRepo.save(payment);
 
-        order.setStatus("PAID");
+        order.setStatus("IN_PROCESS");
         orderRepo.save(order);
 
         return saved;
