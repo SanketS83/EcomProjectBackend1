@@ -5,7 +5,8 @@ import java.time.LocalDateTime;
 
 @Entity
 public class Enquiry {
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
     private String name;
     private String email;
     private Long mobile;

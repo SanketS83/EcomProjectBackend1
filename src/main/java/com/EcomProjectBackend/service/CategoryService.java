@@ -31,6 +31,7 @@ public class CategoryService {
 
     public Category update(Long id, Category incoming) {
         Category existing = findById(id);
+
         existing.setName(incoming.getName());
         existing.setImageUrl(incoming.getImageUrl());
         return repo.save(existing);
