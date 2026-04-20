@@ -14,6 +14,7 @@ public class AdminController {
 
     @PostMapping("/create")
     public ResponseEntity<Admin> create(@RequestBody Admin a){
+
         return ResponseEntity.ok(repo.save(a));
     }
 

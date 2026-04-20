@@ -5,6 +5,7 @@ import com.EcomProjectBackend.repository.CustomerRepository;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Optional;
 
 @RestController
@@ -18,7 +19,7 @@ public class CustomerController {
         this.customerRepository = customerRepository;
     }
 
-    // ✅ Register
+    //  Register
     @PostMapping("/register")
     public ResponseEntity<?> register(@RequestBody Customer customer) {
         if (customerRepository.findByEmail(customer.getEmail()).isPresent()) {
@@ -30,7 +31,7 @@ public class CustomerController {
         return ResponseEntity.ok(saved);
     }
 
-    // ✅ Login
+    //  Login
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody LoginRequest request) {
         Optional<Customer> customerOpt = customerRepository.findByEmail(request.email);
@@ -53,6 +54,12 @@ public class CustomerController {
                     return ResponseEntity.ok(c);
                 })
                 .orElse(ResponseEntity.notFound().build());
+    }
+
+    @GetMapping
+    public ResponseEntity<?> getAll(){
+        List<Customer> all = customerRepository.findAll();
+        return ResponseEntity.ok(all);
     }
 
     // DTO for login

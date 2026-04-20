@@ -21,18 +21,23 @@ public class PaymentController {
         this.paymentRepo = paymentRepo;
     }
 
-    @PostMapping
-    public ResponseEntity<Payment> makePayment(@RequestBody PaymentRequestDTO dto){
-        Payment p = new Payment();
-        p.setPaymentDate(dto.getPaymentDate() != null ? dto.getPaymentDate() : LocalDate.now());
-        p.setPaymentMethod(dto.getPaymentMethod());
-        p.setGstPercent(dto.getGstPercent());
-        p.setDiscountPercent(dto.getDiscountPercent());
-        p.setTotalAmount(dto.getTotalAmount());
-        p.setNetAmount(dto.getNetAmount());
-        p.setTransactionRef(dto.getTransactionRef());
-        Payment saved = service.recordPayment(p, dto.getOrderId());
-        return ResponseEntity.ok(saved);
+    @GetMapping("/confirm")
+    public Object confirm(@RequestParam String sessionId) {
+        return service.confirmPayment(sessionId);
     }
+
+//    @PostMapping
+//    public ResponseEntity<Payment> makePayment(@RequestBody PaymentRequestDTO dto){
+//        Payment p = new Payment();
+//        p.setPaymentDate(dto.getPaymentDate() != null ? dto.getPaymentDate() : LocalDate.now());
+//        p.setPaymentMethod(dto.getPaymentMethod());
+//        p.setGstPercent(dto.getGstPercent());
+//        p.setDiscountPercent(dto.getDiscountPercent());
+//        p.setTotalAmount(dto.getTotalAmount());
+//        p.setNetAmount(dto.getNetAmount());
+//        p.setTransactionRef(dto.getTransactionRef());
+//        Payment saved = service.recordPayment(p, dto.getOrderId());
+//        return ResponseEntity.ok(saved);
+//    }
 }
 

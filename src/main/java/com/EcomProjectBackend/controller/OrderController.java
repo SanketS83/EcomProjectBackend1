@@ -20,9 +20,9 @@ public class OrderController {
     }
 
     @PostMapping
-    public ResponseEntity<Order> placeOrder(@RequestBody OrderRequestDTO request){
-        Order saved = service.placeOrder(request);
-        return ResponseEntity.ok(saved);
+    public ResponseEntity<Map<String, Object>> placeOrder(@RequestBody OrderRequestDTO request) throws Exception {
+        Map<String, Object> objectMap=service.placeOrder(request);
+        return ResponseEntity.ok(objectMap);
     }
 
     @GetMapping("/{id}")
@@ -39,7 +39,7 @@ public class OrderController {
         return ResponseEntity.ok(service.updateOrderStatus(id, status));
     }
 
-    @GetMapping("/all")
+    @GetMapping
     public ResponseEntity<List<Order>> getAllOrders() {
         return ResponseEntity.ok(service.getAllOrders());
     }
@@ -52,6 +52,25 @@ public class OrderController {
     @PutMapping("/{id}/cancel")
     public ResponseEntity<Order> cancelOrder(@PathVariable Long id) {
         return ResponseEntity.ok(service.cancelOrder(id));
+    }
+
+    @PostMapping("/{orderId}/retry-payment")
+    public ResponseEntity<?> retryPayment(@PathVariable Long orderId) throws Exception {
+        return ResponseEntity.ok(service.retryPayment(orderId));
+    }
+
+    @GetMapping("/cities")
+    public ResponseEntity<List<String>> getCities() {
+        return ResponseEntity.ok(service.getAllCities());
+    }
+
+    @GetMapping("/filter")
+    public ResponseEntity<List<Order>> filterOrders(
+            @RequestParam(required = false) String fromDate,
+            @RequestParam(required = false) String toDate,
+            @RequestParam(required = false) String city) {
+
+        return ResponseEntity.ok(service.filterOrders(fromDate, toDate, city));
     }
     @GetMapping("/dashboard")
     public ResponseEntity<Map<String, Object>> getDashboard() {

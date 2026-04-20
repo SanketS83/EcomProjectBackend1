@@ -5,9 +5,12 @@ import com.EcomProjectBackend.dto.OrderItemDTO;
 import com.EcomProjectBackend.dto.OrderRequestDTO;
 import com.EcomProjectBackend.entity.*;
 import com.EcomProjectBackend.repository.*;
+import com.stripe.model.checkout.Session;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 
 @Service
@@ -17,20 +20,19 @@ public class OrderService {
     private final CartItemRepository cartRepo;
     private final CustomerRepository customerRepo;
     private final PaymentRepository paymentRepo;
+    private final StripeService stripeService;
 
-    public OrderService(OrderRepository orderRepo, ProductRepository productRepo, CartItemRepository cartRepo, CustomerRepository customerRepo,PaymentRepository paymentRepo){
+    public OrderService(OrderRepository orderRepo, ProductRepository productRepo, CartItemRepository cartRepo, CustomerRepository customerRepo, PaymentRepository paymentRepo, StripeService stripeService){
         this.orderRepo = orderRepo;
         this.productRepo = productRepo;
         this.cartRepo = cartRepo;
         this.customerRepo = customerRepo;
         this.paymentRepo=paymentRepo;
+        this.stripeService = stripeService;
     }
 
     @Transactional
-    public Order placeOrder(OrderRequestDTO request) {
-        if (request.getCustomerId() == null) {
-            throw new RuntimeException("Customer must be logged in to place order");
-        }
+    public Map<String, Object> placeOrder(OrderRequestDTO request) throws Exception {
 
         Customer customer = customerRepo.findById(request.getCustomerId())
                 .orElseThrow(() -> new RuntimeException("Customer not found"));
@@ -49,6 +51,7 @@ public class OrderService {
             oi.setQuantity(it.getQuantity());
             oi.setPrice(p.getPrice());
             oi.setTotal(p.getPrice() * it.getQuantity());
+
             orderItems.add(oi);
 
             // reduce stock
@@ -71,15 +74,66 @@ public class OrderService {
             s.setPinCode(request.getShipping().getPinCode());
             s.setContact(request.getShipping().getContact());
         }
+
         order.setShipping(s);
         order.setItems(orderItems);
 
-        Order saved = orderRepo.save(order);
+        Order savedOrder = orderRepo.save(order);
 
-        // clear cart items for customer
-        cartRepo.findByCustomer_Id(customer.getId()).forEach(cartRepo::delete);
+        // ===== PAYMENT =====
+        Payment payment = new Payment();
+        payment.setOrder(savedOrder);
+        payment.setTotalAmount(total);
 
-        return saved;
+        double gst = total * (request.getGstPercent() != null ? request.getGstPercent() : 0) / 100;
+        double discount = total * (request.getDiscountPercent() != null ? request.getDiscountPercent() : 0) / 100;
+
+        payment.setGstAmount(gst);
+        payment.setDiscountAmount(discount);
+
+        double netAmount = total + gst - discount;
+        payment.setNetAmount(netAmount);
+
+        payment.setStatus("PENDING");
+
+        // Stripe session
+        Session session = stripeService.createCheckoutSession(netAmount, savedOrder.getId());
+
+        payment.setTransactionRef(session.getId());
+
+        paymentRepo.save(payment);
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("order", savedOrder);
+        response.put("url", session.getUrl());
+
+        return response;
+    }
+
+    public Map<String, Object> retryPayment(Long orderId) throws Exception {
+
+        Order order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new RuntimeException("Order not found"));
+
+        Payment payment = paymentRepo.findByOrder_Id(orderId)
+                .orElseThrow(() -> new RuntimeException("Payment not found"));
+
+        if ("SUCCESS".equals(payment.getStatus())) {
+            throw new RuntimeException("Already paid");
+        }
+
+        Session session = stripeService.createCheckoutSession(
+                payment.getNetAmount(),
+                order.getId()
+        );
+
+        payment.setTransactionRef(session.getId());
+        paymentRepo.save(payment);
+
+        Map<String, Object> res = new HashMap<>();
+        res.put("url", session.getUrl());
+
+        return res;
     }
 
     public Order findById(Long id){
@@ -123,6 +177,38 @@ public class OrderService {
 
         order.setStatus("REJECT");
         return orderRepo.save(order);
+    }
+
+    public List<Order> filterOrders(String fromDate, String toDate, String city) {
+        List<Order> orders = orderRepo.findAll();
+        return orders.stream().filter(order -> {
+
+            boolean match = true;
+
+            // ✅ Date filter (independent)
+            if (fromDate != null && !fromDate.isEmpty()) {
+                LocalDateTime from = LocalDate.parse(fromDate).atStartOfDay();
+                match = match && order.getOrderDate().isAfter(from);
+            }
+
+            if (toDate != null && !toDate.isEmpty()) {
+                LocalDateTime to = LocalDate.parse(toDate).atTime(23, 59, 59);
+                match = match && order.getOrderDate().isBefore(to);
+            }
+
+            // ✅ City filter
+            if (city != null && !city.isEmpty()) {
+                match = match && order.getShipping().getCity().equalsIgnoreCase(city);
+            }
+
+
+            return match;
+
+        }).toList();
+    }
+
+    public List<String> getAllCities() {
+        return orderRepo.findDistinctCities();
     }
 
     public Map<String, Object> getDashboardData() {
