@@ -1,8 +1,10 @@
 package com.EcomProjectBackend.entity;
 
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Entity
 public class Payment {
@@ -10,17 +12,20 @@ public class Payment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne
+    @OneToOne
     @JoinColumn(name = "order_id")
+    @JsonIgnoreProperties({"order"})
     private Order order;
 
     private LocalDate paymentDate;
     private String paymentMethod;
-    private Double gstPercent;
-    private Double discountPercent;
-    private Double totalAmount;
-    private Double netAmount;
-    private String transactionRef;
+    private Double gstAmount;
+    private Double discountAmount;
+    private Double totalAmount;// original total
+    private Double netAmount;// final payable
+    private String transactionRef;// payment intent id
+    private String status;
+    private LocalDateTime paymentTime;
     // getters & setters
 
     public Long getId() {
@@ -55,22 +60,21 @@ public class Payment {
         this.paymentMethod = paymentMethod;
     }
 
-    public Double getGstPercent() {
-        return gstPercent;
+    public Double getGstAmount() {
+        return gstAmount;
     }
 
-    public void setGstPercent(Double gstPercent) {
-        this.gstPercent = gstPercent;
+    public void setGstAmount(Double gstAmount) {
+        this.gstAmount = gstAmount;
     }
 
-    public Double getDiscountPercent() {
-        return discountPercent;
+    public Double getDiscountAmount() {
+        return discountAmount;
     }
 
-    public void setDiscountPercent(Double discountPercent) {
-        this.discountPercent = discountPercent;
+    public void setDiscountAmount(Double discountAmount) {
+        this.discountAmount = discountAmount;
     }
-
     public Double getTotalAmount() {
         return totalAmount;
     }
@@ -93,5 +97,21 @@ public class Payment {
 
     public void setTransactionRef(String transactionRef) {
         this.transactionRef = transactionRef;
+    }
+
+    public String getStatus() {
+        return status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public LocalDateTime getPaymentTime() {
+        return paymentTime;
+    }
+
+    public void setPaymentTime(LocalDateTime paymentTime) {
+        this.paymentTime = paymentTime;
     }
 }
