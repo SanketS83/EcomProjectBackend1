@@ -8,6 +8,7 @@ import com.EcomProjectBackend.service.PaymentService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/payments")
@@ -21,9 +22,19 @@ public class PaymentController {
         this.paymentRepo = paymentRepo;
     }
 
+    @PostMapping
+    public ResponseEntity<Payment> makePayment(@RequestBody PaymentRequestDTO dto) {
+        return ResponseEntity.ok(service.savePayment(dto));
+    }
+
     @GetMapping("/confirm")
     public Object confirm(@RequestParam String sessionId) {
         return service.confirmPayment(sessionId);
+    }
+
+    @PostMapping("/create-session/{orderId}")
+    public Map<String, String> createSession(@PathVariable Long orderId) throws Exception {
+        return service.createStripeSession(orderId);
     }
 
 //    @PostMapping

@@ -47,7 +47,6 @@ public class CartService {
 
     @Transactional
     public void clearCartByCustomer(Long customerId){
-        cartRepo.findByCustomer_Id(customerId)
-                .forEach(cartRepo::delete);
+        cartRepo.deleteByCustomerId(customerId);
     }
 }

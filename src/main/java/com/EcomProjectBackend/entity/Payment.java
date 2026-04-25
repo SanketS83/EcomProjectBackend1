@@ -19,6 +19,8 @@ public class Payment {
 
     private LocalDate paymentDate;
     private String paymentMethod;
+    private Double gstPercent;
+    private Double discountPercent;
     private Double gstAmount;
     private Double discountAmount;
     private Double totalAmount;// original total
@@ -58,6 +60,22 @@ public class Payment {
 
     public void setPaymentMethod(String paymentMethod) {
         this.paymentMethod = paymentMethod;
+    }
+
+    public Double getGstPercent() {
+        return gstPercent;
+    }
+
+    public void setGstPercent(Double gstPercent) {
+        this.gstPercent = gstPercent;
+    }
+
+    public Double getDiscountPercent() {
+        return discountPercent;
+    }
+
+    public void setDiscountPercent(Double discountPercent) {
+        this.discountPercent = discountPercent;
     }
 
     public Double getGstAmount() {

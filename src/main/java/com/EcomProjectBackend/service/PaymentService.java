@@ -1,12 +1,15 @@
 package com.EcomProjectBackend.service;
 
+import com.EcomProjectBackend.dto.PaymentRequestDTO;
 import com.EcomProjectBackend.entity.*;
 import com.EcomProjectBackend.repository.*;
 import com.stripe.model.checkout.Session;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Map;
 
 @Service
 public class PaymentService {
@@ -14,13 +17,19 @@ public class PaymentService {
     private final PaymentRepository paymentRepo;
     private final OrderRepository orderRepo;
     private final ProductRepository productRepo;
+    private final EmailService emailService;
+    private final InvoiceService invoiceService;
+    private final StripeService stripeService;
 
     public PaymentService(PaymentRepository paymentRepo,
                           OrderRepository orderRepo,
-                          ProductRepository productRepo) {
+                          ProductRepository productRepo, EmailService emailService, InvoiceService invoiceService, StripeService stripeService) {
         this.paymentRepo = paymentRepo;
         this.orderRepo = orderRepo;
         this.productRepo = productRepo;
+        this.emailService = emailService;
+        this.invoiceService = invoiceService;
+        this.stripeService = stripeService;
     }
 
     @Transactional
@@ -38,6 +47,8 @@ public class PaymentService {
             if ("paid".equals(session.getPaymentStatus())) {
 
                 payment.setStatus("SUCCESS");
+                payment.setPaymentMethod("Card");
+                payment.setPaymentDate(LocalDate.now());
                 payment.setPaymentTime(LocalDateTime.now());
 
                 Order order = payment.getOrder();
@@ -45,6 +56,16 @@ public class PaymentService {
 
                 paymentRepo.save(payment);
                 orderRepo.save(order);
+
+                //generate pdf
+                byte[] pdf = invoiceService.generateInvoice(order);
+
+                //  Send Email (ASYNC )
+                emailService.sendInvoiceEmail(
+                        order.getCustomer().getEmail(),
+                        pdf,
+                        order.getId()
+                );
 
                 return order;
 
@@ -57,6 +78,60 @@ public class PaymentService {
             handleFailure(payment);
             throw new RuntimeException("Payment verification failed");
         }
+    }
+
+    @Transactional
+    public Payment savePayment(PaymentRequestDTO dto) {
+
+        // 1. Find payment using orderId
+        Payment payment = paymentRepo.findByOrder_Id(dto.getOrderId())
+                .orElseThrow(() -> new RuntimeException("Payment not found"));
+
+        // 2. Set values
+        payment.setPaymentMethod(dto.getPaymentMethod());
+        payment.setTransactionRef(dto.getTransactionRef());
+        payment.setStatus("SUCCESS");
+        payment.setPaymentTime(LocalDateTime.now());
+
+        // optional
+        payment.setGstPercent(dto.getGstPercent());
+        payment.setDiscountPercent(dto.getDiscountPercent());
+        payment.setTotalAmount(dto.getTotalAmount());
+        payment.setNetAmount(dto.getNetAmount());
+
+        // 3. Update order
+        Order order = payment.getOrder();
+        order.setStatus("CONFIRMED");
+
+        orderRepo.save(order);
+
+        //generate pdf
+        byte[] pdf = invoiceService.generateInvoice(order);
+
+        //  Send Email (ASYNC )
+        emailService.sendInvoiceEmail(
+                order.getCustomer().getEmail(),
+                pdf,
+                order.getId()
+        );
+
+        return paymentRepo.save(payment);
+    }
+
+    public Map<String, String> createStripeSession(Long orderId) throws Exception {
+
+        Payment payment = paymentRepo.findByOrder_Id(orderId)
+                .orElseThrow(() -> new RuntimeException("Payment not found"));
+
+        double amount = payment.getNetAmount();
+
+        Session session = stripeService.createCheckoutSession(amount, orderId);
+
+        // save session id
+        payment.setTransactionRef(session.getId());
+        paymentRepo.save(payment);
+
+        return Map.of("url", session.getUrl());
     }
 
     private void handleFailure(Payment payment) {

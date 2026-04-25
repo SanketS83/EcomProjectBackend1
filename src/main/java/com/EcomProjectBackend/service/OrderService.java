@@ -85,8 +85,14 @@ public class OrderService {
         payment.setOrder(savedOrder);
         payment.setTotalAmount(total);
 
-        double gst = total * (request.getGstPercent() != null ? request.getGstPercent() : 0) / 100;
-        double discount = total * (request.getDiscountPercent() != null ? request.getDiscountPercent() : 0) / 100;
+        double gstPercent = request.getGstPercent() != null ? request.getGstPercent() : 0;
+        double discountPercent = request.getDiscountPercent() != null ? request.getDiscountPercent() : 0;
+
+        double gst = total * gstPercent / 100;
+        double discount = total * discountPercent / 100;
+
+        payment.setGstPercent(gstPercent);
+        payment.setDiscountPercent(discountPercent);
 
         payment.setGstAmount(gst);
         payment.setDiscountAmount(discount);
@@ -96,16 +102,10 @@ public class OrderService {
 
         payment.setStatus("PENDING");
 
-        // Stripe session
-        Session session = stripeService.createCheckoutSession(netAmount, savedOrder.getId());
-
-        payment.setTransactionRef(session.getId());
-
         paymentRepo.save(payment);
 
         Map<String, Object> response = new HashMap<>();
         response.put("order", savedOrder);
-        response.put("url", session.getUrl());
 
         return response;
     }
@@ -242,6 +242,7 @@ public class OrderService {
         data.put("dispatch", orders.stream().filter(o -> o.getStatus().equals("DISPATCH")).count());
         data.put("delivered", orders.stream().filter(o -> o.getStatus().equals("DELIVERED")).count());
         data.put("rejected", orders.stream().filter(o -> o.getStatus().equals("REJECT")).count());
+        data.put("confirmed", orders.stream().filter(o -> o.getStatus().equals("CONFIRMED")).count());
 
         // 💳 Payment Status
         data.put("paid", payments.size());
