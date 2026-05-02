@@ -18,14 +18,16 @@ public class OrderService {
     private final OrderRepository orderRepo;
     private final ProductRepository productRepo;
     private final CartItemRepository cartRepo;
+    private final EmailService emailService;
     private final CustomerRepository customerRepo;
     private final PaymentRepository paymentRepo;
     private final StripeService stripeService;
 
-    public OrderService(OrderRepository orderRepo, ProductRepository productRepo, CartItemRepository cartRepo, CustomerRepository customerRepo, PaymentRepository paymentRepo, StripeService stripeService){
+    public OrderService(OrderRepository orderRepo, ProductRepository productRepo, CartItemRepository cartRepo, EmailService emailService, CustomerRepository customerRepo, PaymentRepository paymentRepo, StripeService stripeService){
         this.orderRepo = orderRepo;
         this.productRepo = productRepo;
         this.cartRepo = cartRepo;
+        this.emailService = emailService;
         this.customerRepo = customerRepo;
         this.paymentRepo=paymentRepo;
         this.stripeService = stripeService;
@@ -51,9 +53,13 @@ public class OrderService {
             oi.setQuantity(it.getQuantity());
             oi.setPrice(p.getPrice());
             oi.setTotal(p.getPrice() * it.getQuantity());
+            oi.setImageUrl(p.getImages().get(0).getImageUrl());
 
             orderItems.add(oi);
 
+            if (p.getStock() == null || p.getStock() < it.getQuantity()) {
+                throw new RuntimeException("Insufficient stock for product: " + p.getName());
+            }
             // reduce stock
             p.setStock(p.getStock() - it.getQuantity());
             productRepo.save(p);
@@ -127,7 +133,7 @@ public class OrderService {
                 order.getId()
         );
 
-        payment.setTransactionRef(session.getId());
+        payment.setTransactionRef(session.getPaymentIntent());
         paymentRepo.save(payment);
 
         Map<String, Object> res = new HashMap<>();
@@ -167,15 +173,83 @@ public class OrderService {
         return orders;
     }
 
+    @Transactional
     public Order cancelOrder(Long id) {
+
         Order order = orderRepo.findById(id)
                 .orElseThrow(() -> new RuntimeException("Order not found"));
 
-        if (!order.getStatus().equals("IN_PROCESS")) {
+        if (
+                order.getStatus().equals("DISPATCH") ||
+                        order.getStatus().equals("DELIVERED")
+        ) {
             throw new RuntimeException("Order cannot be cancelled");
         }
 
-        order.setStatus("REJECT");
+        Payment payment = paymentRepo.findByOrder_Id(id).orElse(null);
+
+        // restore stock
+        for (OrderItem item : order.getItems()) {
+            Product p = productRepo.findById(item.getProductId())
+                    .orElseThrow();
+
+            p.setStock(p.getStock() + item.getQuantity());
+
+            productRepo.save(p);
+        }
+
+        String email = order.getCustomer().getEmail();
+        String subject;
+        String body;
+
+        // CARD REFUND
+        if (
+                payment != null &&
+                        "SUCCESS".equals(payment.getStatus()) &&
+                        "Card".equalsIgnoreCase(payment.getPaymentMethod())
+        ) {
+
+            try {
+                stripeService.refundPayment(payment.getTransactionRef());
+                payment.setStatus("REFUNDED");
+                paymentRepo.save(payment);
+
+            } catch (Exception e) {
+                throw new RuntimeException("Refund failed");
+            }
+
+            subject = "Order Cancelled & Refund Initiated";
+            body =
+                    "Hello " + order.getCustomer().getName() + ",\n\n" +
+                            "Your order #" + order.getId() + " has been cancelled.\n\n" +
+                            " Since you paid via Card, your refund has been initiated.\n" +
+                            "It will be credited within 2-3 business days.\n\n" +
+                            "Thank you for shopping with us.";
+
+            emailService.sendSimpleEmail(email, subject, body);
+        }
+
+//  COD PAYMENT
+        if (
+                payment != null &&
+                        "COD".equalsIgnoreCase(payment.getPaymentMethod())
+        ) {
+
+            payment.setStatus("CANCELLED");
+            paymentRepo.save(payment);
+
+            subject = "Order Cancelled";
+            body =
+                    "Hello " + order.getCustomer().getName() + ",\n\n" +
+                            "Your order #" + order.getId() + " has been cancelled successfully.\n\n" +
+                            " Since this was Cash on Delivery, no payment was charged.\n\n" +
+                            "We hope to serve you again.";
+
+            emailService.sendSimpleEmail(email, subject, body);
+        }
+
+        order.setStatus("CANCELLED");
+
         return orderRepo.save(order);
     }
 
@@ -185,7 +259,7 @@ public class OrderService {
 
             boolean match = true;
 
-            // ✅ Date filter (independent)
+            //  Date filter (independent)
             if (fromDate != null && !fromDate.isEmpty()) {
                 LocalDateTime from = LocalDate.parse(fromDate).atStartOfDay();
                 match = match && order.getOrderDate().isAfter(from);
@@ -196,7 +270,7 @@ public class OrderService {
                 match = match && order.getOrderDate().isBefore(to);
             }
 
-            // ✅ City filter
+            //  City filter
             if (city != null && !city.isEmpty()) {
                 match = match && order.getShipping().getCity().equalsIgnoreCase(city);
             }
@@ -219,36 +293,36 @@ public class OrderService {
 
         Map<String, Object> data = new HashMap<>();
 
-        // 📦 Total Orders
+        //  Total Orders
         data.put("totalOrders", orders.size());
 
-        // 👤 Total Customers
+        //  Total Customers
         data.put("totalCustomers", customers.size());
 
-        // 💰 Total Revenue (from payments)
+        //  Total Revenue (from payments)
         double revenue = payments.stream()
                 .mapToDouble(p -> p.getNetAmount())
                 .sum();
         data.put("totalRevenue", revenue);
 
-        // 📦 Pending Orders
+        //  Pending Orders
         long pendingOrders = orders.stream()
                 .filter(o -> o.getStatus().equals("IN_PROCESS"))
                 .count();
         data.put("pendingOrders", pendingOrders);
 
-        // 📊 Status Count
+        //  Status Count
         data.put("inProcess", orders.stream().filter(o -> o.getStatus().equals("IN_PROCESS")).count());
         data.put("dispatch", orders.stream().filter(o -> o.getStatus().equals("DISPATCH")).count());
         data.put("delivered", orders.stream().filter(o -> o.getStatus().equals("DELIVERED")).count());
         data.put("rejected", orders.stream().filter(o -> o.getStatus().equals("REJECT")).count());
         data.put("confirmed", orders.stream().filter(o -> o.getStatus().equals("CONFIRMED")).count());
 
-        // 💳 Payment Status
+        //  Payment Status
         data.put("paid", payments.size());
         data.put("pendingPayments", orders.size() - payments.size());
 
-        // 🕒 Recent Orders
+        //  Recent Orders
         List<OrderDashboardDTO> recentOrders = orderRepo.findAll()
                 .stream()
                 .sorted((a, b) -> b.getOrderDate().compareTo(a.getOrderDate()))

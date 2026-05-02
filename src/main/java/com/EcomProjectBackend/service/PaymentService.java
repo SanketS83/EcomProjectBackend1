@@ -48,6 +48,7 @@ public class PaymentService {
 
                 payment.setStatus("SUCCESS");
                 payment.setPaymentMethod("Card");
+                payment.setTransactionRef(session.getPaymentIntent());
                 payment.setPaymentDate(LocalDate.now());
                 payment.setPaymentTime(LocalDateTime.now());
 
@@ -90,7 +91,7 @@ public class PaymentService {
         // 2. Set values
         payment.setPaymentMethod(dto.getPaymentMethod());
         payment.setTransactionRef(dto.getTransactionRef());
-        payment.setStatus("SUCCESS");
+        payment.setStatus("PENDING");
         payment.setPaymentTime(LocalDateTime.now());
 
         // optional
