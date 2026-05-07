@@ -150,6 +150,12 @@ public class OrderService {
     public Order updateOrderStatus(Long id, String status) {
         Order order = orderRepo.findById(id)
                 .orElseThrow(() -> new RuntimeException("Order not found"));
+        Payment payment = order.getPayment();
+        if(status.equalsIgnoreCase("Delivered") && payment.getPaymentMethod().equalsIgnoreCase("COD")){
+            order.setStatus(status);
+            payment.setStatus("SUCCESS");
+            paymentRepo.save(payment);
+        }
 
         order.setStatus(status);
         return orderRepo.save(order);
@@ -254,32 +260,63 @@ public class OrderService {
     }
 
     public List<Order> filterOrders(String fromDate, String toDate, String city) {
-        List<Order> orders = orderRepo.findAll();
-        return orders.stream().filter(order -> {
 
-            boolean match = true;
+        LocalDateTime from = null;
+        LocalDateTime to = null;
 
-            //  Date filter (independent)
-            if (fromDate != null && !fromDate.isEmpty()) {
-                LocalDateTime from = LocalDate.parse(fromDate).atStartOfDay();
-                match = match && order.getOrderDate().isAfter(from);
-            }
+        if (fromDate != null && !fromDate.isBlank()) {
+            from = LocalDate.parse(fromDate).atStartOfDay();
+        }
 
-            if (toDate != null && !toDate.isEmpty()) {
-                LocalDateTime to = LocalDate.parse(toDate).atTime(23, 59, 59);
-                match = match && order.getOrderDate().isBefore(to);
-            }
+        if (toDate != null && !toDate.isBlank()) {
+            to = LocalDate.parse(toDate).atTime(23, 59, 59);
+        }
 
-            //  City filter
-            if (city != null && !city.isEmpty()) {
-                match = match && order.getShipping().getCity().equalsIgnoreCase(city);
-            }
+        boolean hasDate = from != null && to != null;
+        boolean hasCity = city != null && !city.isBlank();
 
+        if (hasDate && hasCity) {
+            return orderRepo.findByOrderDateBetweenAndShippingCityIgnoreCase(from, to, city);
+        }
 
-            return match;
+        if (hasDate) {
+            return orderRepo.findByOrderDateBetween(from, to);
+        }
 
-        }).toList();
+        if (hasCity) {
+            return orderRepo.findByShippingCityIgnoreCase(city);
+        }
+
+        return orderRepo.findAll();
     }
+
+//    public List<Order> filterOrders(String fromDate, String toDate, String city) {
+//        List<Order> orders = orderRepo.findAll();
+//        return orders.stream().filter(order -> {
+//
+//            boolean match = true;
+//
+//            //  Date filter (independent)
+//            if (fromDate != null && !fromDate.isEmpty()) {
+//                LocalDateTime from = LocalDate.parse(fromDate).atStartOfDay();
+//                match = match && order.getOrderDate().isAfter(from);
+//            }
+//
+//            if (toDate != null && !toDate.isEmpty()) {
+//                LocalDateTime to = LocalDate.parse(toDate).atTime(23, 59, 59);
+//                match = match && order.getOrderDate().isBefore(to);
+//            }
+//
+//            //  City filter
+//            if (city != null && !city.isEmpty()) {
+//                match = match && order.getShipping().getCity().equalsIgnoreCase(city);
+//            }
+//
+//
+//            return match;
+//
+//        }).toList();
+//    }
 
     public List<String> getAllCities() {
         return orderRepo.findDistinctCities();
@@ -301,13 +338,14 @@ public class OrderService {
 
         //  Total Revenue (from payments)
         double revenue = payments.stream()
-                .mapToDouble(p -> p.getNetAmount())
+                .filter(p -> "SUCCESS".equals(p.getStatus()))
+                .mapToDouble(Payment::getNetAmount)
                 .sum();
         data.put("totalRevenue", revenue);
 
         //  Pending Orders
         long pendingOrders = orders.stream()
-                .filter(o -> o.getStatus().equals("IN_PROCESS"))
+                .filter(o -> o.getStatus().equals("IN_PROCESS") )
                 .count();
         data.put("pendingOrders", pendingOrders);
 
@@ -316,11 +354,13 @@ public class OrderService {
         data.put("dispatch", orders.stream().filter(o -> o.getStatus().equals("DISPATCH")).count());
         data.put("delivered", orders.stream().filter(o -> o.getStatus().equals("DELIVERED")).count());
         data.put("rejected", orders.stream().filter(o -> o.getStatus().equals("REJECT")).count());
+        data.put("cancelled", orders.stream().filter(o -> o.getStatus().equals("CANCELLED")).count());
         data.put("confirmed", orders.stream().filter(o -> o.getStatus().equals("CONFIRMED")).count());
 
         //  Payment Status
-        data.put("paid", payments.size());
-        data.put("pendingPayments", orders.size() - payments.size());
+        data.put("paid", payments.stream().filter(p->p.getStatus().equals("SUCCESS")).count());
+        data.put("pendingPayments", payments.stream().filter(p->p.getStatus().equals("PENDING")).count());
+        data.put("refundedPayments", payments.stream().filter(p->p.getStatus().equals("REFUNDED")).count());
 
         //  Recent Orders
         List<OrderDashboardDTO> recentOrders = orderRepo.findAll()
@@ -336,6 +376,26 @@ public class OrderService {
                 .toList();
 
         data.put("recentOrders", recentOrders);
+
+        Map<String, Double> revenueTrend = new LinkedHashMap<>();
+
+        for (int i = 6; i >= 0; i--) {
+            LocalDate date = LocalDate.now().minusDays(i);
+
+            double dailyRevenue = payments.stream()
+                    .filter(p -> p.getPaymentTime() != null)
+                    .filter(p -> p.getPaymentTime().toLocalDate().equals(date))
+                    .filter(p -> "SUCCESS".equals(p.getStatus()))
+                    .mapToDouble(Payment::getNetAmount)
+                    .sum();
+
+
+            revenueTrend.put(date.toString(), dailyRevenue);
+        }
+
+        data.put("revenueTrend", revenueTrend);
+
+
 
         return data;
     }
